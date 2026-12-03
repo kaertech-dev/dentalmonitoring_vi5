@@ -7,13 +7,12 @@ REQUIRED_STATIONS = (
     "soldering",
     "vi1",
     "assembly1",
-    "vi4",
     "assembly2",
     "assembly3",
     "assembly4",
-    "assembly5",
-    "assembly6",
+    "vi2",
     "camcalibration",
+    "assembly5",
     "lasermarking",
     "labelling",
 )
@@ -45,7 +44,7 @@ def lookup_unit(serial_num: str):
     """Check b2btag_main for the serial and its station statuses."""
     return query_one(
         """
-        SELECT serial_num, po_num, progtest, soldering, vi1, assembly1, vi4, assembly2, assembly3, assembly4, assembly5, assembly6, camcalibration, lasermarking, labelling
+        SELECT serial_num, po_num, progtest, soldering, vi1, assembly1, assembly2, assembly3, assembly4, vi2, camcalibration, assembly5, lasermarking, labelling
         FROM dentalmonitoring.mainboard_main
         WHERE serial_num = %s
         LIMIT 1
@@ -81,11 +80,11 @@ def verify_customer_sn_matches_serial(customer_sn: str, serial_num: str) -> bool
             return False
     return True
 
-def already_vi5(serial_num: str) -> dict | None:
+def already_vi3(serial_num: str) -> dict | None:
     return query_one(
         """
         SELECT serial_num, po_num, operator_en, shift, date_time, status
-        FROM dentalmonitoring.mainboard_vi5
+        FROM dentalmonitoring.mainboard_vi3
         WHERE serial_num = %s AND status = 1
         LIMIT 1
         """,
@@ -98,7 +97,7 @@ def _fail_serials(serial_num: str):
 def _failed_attempt_rows(serial_num: str, cursor=None):
     sql = """
         SELECT serial_num
-        FROM dentalmonitoring.mainboard_vi5
+        FROM dentalmonitoring.mainboard_vi3
         WHERE serial_num IN (%s, %s, %s) AND status = 0
     """
     params = _fail_serials(serial_num)
@@ -134,7 +133,7 @@ def _already_vi_message(record: dict) -> str:
         "No duplicate was written."
     )
 
-def record_vi5(
+def record_vi3(
     serial_num: str,
     product_sn: str,
     po_num: str,
@@ -144,7 +143,7 @@ def record_vi5(
     """
     Atomically:
       1. Lock the unit row and check for an existing PASS record.
-      2. Set vi5=1 and insert a PASS row if none exists.
+      2. Set vi3=1 and insert a PASS row if none exists.
     Returns an existing PASS row if this is a repeated request.
     """
     conn = get_conn(read_timeout=15)
@@ -163,7 +162,7 @@ def record_vi5(
         cur.execute(
             """
             SELECT serial_num, po_num, operator_en, shift, date_time, test_rep, status
-            FROM dentalmonitoring.mainboard_vi5
+            FROM dentalmonitoring.mainboard_vi3
             WHERE serial_num = %s AND status = 1
             LIMIT 1
             FOR UPDATE
@@ -178,7 +177,7 @@ def record_vi5(
         cur.execute(
             """
             UPDATE dentalmonitoring.mainboard_main
-            SET vi5 = 1
+            SET vi3 = 1
             WHERE serial_num = %s
             """,
             (serial_num,)
@@ -186,7 +185,7 @@ def record_vi5(
 
         cur.execute(
             """
-            INSERT INTO dentalmonitoring.mainboard_vi5
+            INSERT INTO dentalmonitoring.mainboard_vi3
                 (serial_num, product_sn, po_num, operator_en, shift, date_time, test_rep, remarks, status)
             VALUES (%s, %s, %s, %s, %s, %s, 1, "", 1)
             """,
@@ -211,9 +210,9 @@ def record_fail(
 ):
     """
     Record a FAIL:
-      - Inserts into dentalmonitoring.mainboard_vi5 with serial_num suffixed "_1", "_2", or "_3"
+      - Inserts into dentalmonitoring.mainboard_vi3 with serial_num suffixed "_1", "_2", or "_3"
       - status = 0, remarks = reason
-      - dentalmonitoring.mainboard_main.vi5 is NOT touched (the unit can be reworked and re-scanned).
+      - dentalmonitoring.mainboard_main.vi3 is NOT touched (the unit can be reworked and re-scanned).
     """
     conn = get_conn(read_timeout=15)
     try:
@@ -236,7 +235,7 @@ def record_fail(
         fail_serial = f"{serial_num}_{repetition}"
         cur.execute(
             """
-            INSERT INTO dentalmonitoring.mainboard_vi5
+            INSERT INTO dentalmonitoring.mainboard_vi3
                 (serial_num, product_sn, po_num, operator_en, shift, date_time, test_rep, remarks, status)
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 0)
             """,
@@ -311,11 +310,11 @@ def validate_scan(
     labelling_product_sn: str,
 ):
     """
-    Validate both customer-SN station records, serial, stations, and VI5 history.
+    Validate both customer-SN station records, serial, stations, and VI3 history.
     Does NOT record anything — just tells the UI whether it's OK to
     show the PASS / FAIL buttons.
     Returns:
-      status : "ok" | "already_vi5" | "fail" | "not_found" | "mismatch"
+      status : "ok" | "already_vi3" | "fail" | "not_found" | "mismatch"
       message: human-readable string
       unit   : the dentalmonitoring.mainboard_main row (or None)
     """
@@ -349,13 +348,13 @@ def validate_scan(
     if not unit:
         return {"status": "not_found", "message": f"Serial '{serial_num}' not found in database.", "unit": None}
 
-    vi5_record = already_vi5(serial_num)
-    if vi5_record:
+    vi3_record = already_vi3(serial_num)
+    if vi3_record:
         return {
-            "status": "already_vi5",
-            "message": _already_vi_message(vi5_record),
+            "status": "already_vi3",
+            "message": _already_vi_message(vi3_record),
             "unit": unit,
-            "saved_record": vi5_record,
+            "saved_record": vi3_record,
         }
 
     if fail_repetition(serial_num) >= MAX_FAIL_REPETITIONS:
@@ -420,7 +419,7 @@ def finalize_scan(
         labelling_product_sn,
     )
     if check["status"] != "ok":
-        if decision == "pass" and check["status"] == "already_vi5":
+        if decision == "pass" and check["status"] == "already_vi3":
             return {
                 "status": "ok",
                 "message": check["message"],
@@ -459,7 +458,7 @@ def finalize_scan(
             "serial_num": f"{serial_num}_{repetition}",
         }
 
-    existing_record = record_vi5(
+    existing_record = record_vi3(
         serial_num,
         laser_product_sn,
         unit["po_num"],
@@ -478,7 +477,7 @@ def finalize_scan(
 
     return {
         "status": "ok",
-        "message": f"Serial '{serial_num}' recorded as VI5 successfully.",
+        "message": f"Serial '{serial_num}' recorded as VI3 successfully.",
         "unit": unit,
         "decision": "pass",
         "serial_num": serial_num,

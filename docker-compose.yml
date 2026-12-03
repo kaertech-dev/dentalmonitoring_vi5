@@ -1,7 +1,7 @@
 services:
-  DentalMonitoringVI5:
+  DentalMonitoringVI3:
     build: .
-    image: mainboard_vi5
+    image: mainboard_vi3
     container_name: dentalmonitoring_mainboard
     ports:
       - "5058:5058"

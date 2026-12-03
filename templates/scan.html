@@ -364,7 +364,7 @@
       });
       const data = await res.json();
 
-      const statusMap = { ok: "ok", already_vi5: "warn", fail: "fail", not_found: "fail", mismatch: "fail" };
+      const statusMap = { ok: "ok", already_vi3: "warn", fail: "fail", not_found: "fail", mismatch: "fail" };
       const uiStatus  = statusMap[data.status] || "fail";
 
       showMsg(msgSerial, data.message, data.ok ? "success" : "error");
